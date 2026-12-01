@@ -4,6 +4,7 @@
 
 import * as store from './store.js';
 import { sampleTransactions } from './sample.js';
+import { renderChart } from './chart.js';
 import { CATEGORIES, category, categoriesFor, icon } from './categories.js';
 import {
   money, parseAmount, pct, setCurrency, currencySymbol,
@@ -90,7 +91,32 @@ function render() {
   renderBreakdown(inPeriod, t.expense);
   renderMeter(t);
   renderList(inPeriod);
+  drawChart();
   $('#nav-count').textContent = state.transactions.length;
+}
+
+function monthlySeries(count = 6) {
+  const now = new Date();
+  const months = Array.from({ length: count }, (_, i) => {
+    const date = addMonths(now, i - count + 1);
+    return { date, key: toISO(date).slice(0, 7), income: 0, expense: 0, cats: new Map(), current: i === count - 1 };
+  });
+  const idx = new Map(months.map((m, i) => [m.key, i]));
+  for (const tx of state.transactions) {
+    const m = months[idx.get(tx.date.slice(0, 7))];
+    if (!m) continue;
+    if (tx.type === 'income') m.income += tx.amount;
+    else {
+      m.expense += tx.amount;
+      m.cats.set(tx.category, (m.cats.get(tx.category) ?? 0) + tx.amount);
+    }
+  }
+  // stack largest categories at the bottom so the bars read consistently
+  return months.map(m => ({ ...m, byCat: [...m.cats].sort((a, b) => b[1] - a[1]) }));
+}
+
+function drawChart() {
+  renderChart($('#chart'), monthlySeries());
 }
 
 function deltaHTML(now, before, goodWhenUp) {
@@ -429,3 +455,10 @@ $('#currency').addEventListener('change', e => {
 });
 
 render();
+
+// Redraw the chart at its new size (it is measured, not stretched).
+let resizeFrame;
+new ResizeObserver(() => {
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(drawChart);
+}).observe($('#chart'));
