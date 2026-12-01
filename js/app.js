@@ -240,6 +240,9 @@ function rowHTML(tx) {
     <div class="tx-cat"><span class="chip"><i style="background:${c.color}"></i>${c.label}</span></div>
     <div class="amount ${isIn ? 'in' : 'out'}">${money(isIn ? tx.amount : -tx.amount, { sign: true })}</div>
     <div class="tx-actions">
+      <button class="icon-btn" type="button" data-action="edit" aria-label="Edit ${escapeHTML(tx.name)}" title="Edit">
+        <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>
+      </button>
       <button class="icon-btn del" type="button" data-action="delete" aria-label="Delete ${escapeHTML(tx.name)}" title="Delete">
         <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>
       </button>
@@ -307,9 +310,38 @@ function clearAll() {
   commit();
 }
 
-function deleteTransaction(id) {
-  state.transactions = state.transactions.filter(t => t.id !== id);
+function updateTransaction(id, data) {
+  const i = state.transactions.findIndex(t => t.id === id);
+  if (i === -1) return;
+  state.transactions[i] = { ...state.transactions[i], ...data };
+  view.justAdded = id;
   commit();
+  view.justAdded = null;
+}
+
+function deleteTransaction(id) {
+  const i = state.transactions.findIndex(t => t.id === id);
+  if (i === -1) return;
+  const [removed] = state.transactions.splice(i, 1);
+  commit();
+  toast(`Deleted “${removed.name}”`, () => {
+    state.transactions.splice(i, 0, removed);
+    commit();
+  });
+}
+
+// ----------------------------------------------------------------- toast ----
+
+let toastTimer;
+function toast(text, undo) {
+  const el = $('#toast');
+  $('#toast-text').textContent = text;
+  const btn = $('#toast-action');
+  btn.hidden = !undo;
+  btn.onclick = () => { undo?.(); el.hidden = true; };
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
 }
 
 // ---------------------------------------------------------------- dialog ----
@@ -323,14 +355,22 @@ function fillCategories(type, selected) {
     .join('');
 }
 
-function openDialog() {
+function openDialog(tx = null) {
   form.reset();
   clearErrors();
-  $('#dialog-title').textContent = 'New entry';
-  $('#submit-btn').textContent = 'Add entry';
+  view.editingId = tx?.id ?? null;
+  $('#dialog-title').textContent = tx ? 'Edit entry' : 'New entry';
+  $('#submit-btn').textContent = tx ? 'Save changes' : 'Add entry';
   $('#amount-prefix').textContent = currencySymbol();
-  fillCategories('expense');
-  $('#f-date').value = todayISO();
+  const type = tx?.type ?? 'expense';
+  form.elements.type.value = type;
+  fillCategories(type, tx?.category);
+  $('#f-date').value = tx?.date ?? todayISO();
+  if (tx) {
+    $('#f-amount').value = (tx.amount / 100).toFixed(2);
+    $('#f-name').value = tx.name;
+    $('#f-note').value = tx.note ?? '';
+  }
   dialog.showModal();
   $('#f-amount').focus();
 }
@@ -363,14 +403,16 @@ form.addEventListener('submit', e => {
   if (!ok) { form.querySelector('.has-error input').focus(); return; }
 
   const type = fd.get('type');
-  addTransaction({
+  const data = {
     name,
     amount,
     type,
     category: fd.get('category') || (type === 'income' ? 'other-in' : 'other-out'),
     date: fd.get('date') || todayISO(),
     note: String(fd.get('note') || '').trim(),
-  });
+  };
+  if (view.editingId) updateTransaction(view.editingId, data);
+  else addTransaction(data);
   dialog.close();
 });
 
@@ -380,7 +422,7 @@ dialog.addEventListener('click', e => {
 
 // ---------------------------------------------------------------- wiring ----
 
-$('#new-tx').addEventListener('click', openDialog);
+$('#new-tx').addEventListener('click', () => openDialog());
 
 $('#period').addEventListener('click', e => {
   const btn = e.target.closest('button[data-period]');
@@ -403,6 +445,7 @@ $('#tx-list').addEventListener('click', e => {
   if (!btn) return;
   const id = btn.closest('.tx-row')?.dataset.id;
   if (btn.dataset.action === 'delete') deleteTransaction(id);
+  if (btn.dataset.action === 'edit') openDialog(state.transactions.find(t => t.id === id));
   if (btn.dataset.action === 'new') openDialog();
   if (btn.dataset.action === 'reset') resetFilters();
   if (btn.dataset.action === 'seed') loadSample();
