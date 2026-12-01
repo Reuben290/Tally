@@ -527,3 +527,36 @@ new ResizeObserver(() => {
   cancelAnimationFrame(resizeFrame);
   resizeFrame = requestAnimationFrame(drawChart);
 }).observe($('#chart'));
+
+// ------------------------------------------------------------- shortcuts ----
+//   N  new entry      /  search      Esc  close / clear search
+
+document.addEventListener('keydown', e => {
+  const typing = e.target.closest('input, select, textarea');
+  if (e.key === 'Escape' && e.target === $('#search')) {
+    $('#search').value = '';
+    view.query = '';
+    $('#search').blur();
+    render();
+    return;
+  }
+  if (typing || dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'n' || e.key === 'N') { e.preventDefault(); openDialog(); }
+  if (e.key === '/') { e.preventDefault(); closeMenu(); $('#search').focus(); }
+});
+
+// ------------------------------------------------------- mobile sidebar ----
+
+const sidebar = $('#sidebar');
+function closeMenu() { sidebar.classList.remove('is-open'); }
+$('#menu-btn').addEventListener('click', e => {
+  e.stopPropagation();
+  sidebar.classList.toggle('is-open');
+});
+document.addEventListener('click', e => {
+  if (sidebar.classList.contains('is-open') && !sidebar.contains(e.target)) closeMenu();
+});
+sidebar.querySelectorAll('a.nav-item').forEach(a => a.addEventListener('click', () => {
+  sidebar.querySelectorAll('a.nav-item').forEach(x => x.classList.toggle('is-active', x === a));
+  closeMenu();
+}));
