@@ -6,10 +6,10 @@ import * as store from './store.js';
 import { sampleTransactions } from './sample.js';
 import { renderChart } from './chart.js';
 import { toCSV, fromCSV, download } from './csv.js';
-import { CATEGORIES, category, categoriesFor, icon } from './categories.js';
+import { category, categoriesFor, icon } from './categories.js';
 import {
   money, parseAmount, pct, setCurrency, currencySymbol,
-  todayISO, toISO, fromISO, addMonths, dayLabel, escapeHTML,
+  todayISO, toISO, addMonths, dayLabel, escapeHTML,
 } from './format.js';
 
 const $ = sel => document.querySelector(sel);
@@ -24,7 +24,7 @@ const state = {
 
 // UI-only state (not persisted)
 const view = {
-  period: 'month',   // month | quarter | year | all
+  period: '30d',     // 30d | 90d | 365d | all
   type: 'all',       // all | income | expense
   category: 'all',
   query: '',
@@ -41,20 +41,16 @@ function commit() {
 
 // --------------------------------------------------------------- periods ----
 
-/** [start, end) as ISO strings for the current period and the one before it. */
+const PERIOD_DAYS = { '30d': 30, '90d': 90, '365d': 365 };
+
+/** Rolling window [start, end) as ISO strings. offset -1 = the window before. */
 function periodRange(period, offset = 0) {
+  const days = PERIOD_DAYS[period];
+  if (!days) return null; // all time
   const now = new Date();
-  if (period === 'all') return null;
-  if (period === 'month') {
-    const s = addMonths(now, offset);
-    return [toISO(s), toISO(addMonths(s, 1))];
-  }
-  if (period === 'quarter') {
-    const s = addMonths(now, -2 + offset * 3);
-    return [toISO(s), toISO(addMonths(s, 3))];
-  }
-  const y = now.getFullYear() + offset;
-  return [`${y}-01-01`, `${y + 1}-01-01`];
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1 + offset * days);
+  const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - days);
+  return [toISO(start), toISO(end)];
 }
 
 const inRange = (tx, range) => !range || (tx.date >= range[0] && tx.date < range[1]);
@@ -69,10 +65,10 @@ function totals(list) {
 }
 
 const PERIOD_WORDS = {
-  month: ['this month', 'last month'],
-  quarter: ['the last 3 months', 'the 3 months before'],
-  year: ['this year', 'last year'],
-  all: ['all time', ''],
+  '30d': ['in the last 30 days', 'the 30 days before'],
+  '90d': ['in the last 90 days', 'the 90 days before'],
+  '365d': ['in the last 12 months', 'the year before'],
+  all: ['overall', ''],
 };
 
 // ---------------------------------------------------------------- render ----
@@ -164,7 +160,7 @@ function renderSummary(t, prev) {
   }
   const [nowWord, prevWord] = PERIOD_WORDS[view.period];
   if (!t.income && !t.expense) {
-    el.textContent = `Nothing logged for ${nowWord} yet.`;
+    el.textContent = `Nothing logged ${nowWord}.`;
     return;
   }
   let s = `You brought in <b>${money(t.income)}</b> and spent <b>${money(t.expense)}</b> ${nowWord}`;
@@ -189,7 +185,7 @@ function renderBreakdown(list, totalExpense) {
     sums.set(tx.category, (sums.get(tx.category) ?? 0) + tx.amount);
   }
   const rows = [...sums].sort((a, b) => b[1] - a[1]);
-  $('#breakdown-sub').textContent = `Spending by category, ${PERIOD_WORDS[view.period][0]}`;
+  $('#breakdown-sub').textContent = `Spending by category ${PERIOD_WORDS[view.period][0]}`;
 
   if (!rows.length) {
     el.innerHTML = '<li class="breakdown-empty">No spending in this period.</li>';
