@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.jpg" alt="Tally" width="220" /></p>
+
 # Tally
 
 A small, fast personal ledger. Log money in and money out, and your balance, totals and charts update as you type. Everything is saved in your browser, so nothing leaves your device.
