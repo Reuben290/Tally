@@ -5,6 +5,7 @@
 import * as store from './store.js';
 import { sampleTransactions } from './sample.js';
 import { renderChart } from './chart.js';
+import { toCSV, fromCSV, download } from './csv.js';
 import { CATEGORIES, category, categoriesFor, icon } from './categories.js';
 import {
   money, parseAmount, pct, setCurrency, currencySymbol,
@@ -452,6 +453,27 @@ $('#tx-list').addEventListener('click', e => {
 });
 
 $('#seed-data').addEventListener('click', loadSample);
+
+$('#export-csv').addEventListener('click', () => {
+  if (!state.transactions.length) return toast('Nothing to export yet');
+  download(`tally-${todayISO()}.csv`, toCSV(state.transactions));
+  toast(`Exported ${state.transactions.length} entries`);
+});
+
+$('#import-csv').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const { transactions, skipped } = fromCSV(await file.text(), store.uid);
+  if (!transactions.length) return toast('No valid rows found in that file');
+  const before = state.transactions;
+  state.transactions = [...state.transactions, ...transactions];
+  commit();
+  toast(`Imported ${transactions.length} entries${skipped ? `, skipped ${skipped}` : ''}`, () => {
+    state.transactions = before;
+    commit();
+  });
+});
 $('#clear-data').addEventListener('click', clearAll);
 
 function resetFilters() {
