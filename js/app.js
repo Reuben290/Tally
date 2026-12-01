@@ -5,10 +5,11 @@
 import * as store from './store.js';
 import { sampleTransactions } from './sample.js';
 import { renderChart } from './chart.js';
-import { CATEGORIES, category, categoriesFor, icon } from './categories.js';
+import { toCSV, fromCSV, download } from './csv.js';
+import { category, categoriesFor, icon } from './categories.js';
 import {
   money, parseAmount, pct, setCurrency, currencySymbol,
-  todayISO, toISO, fromISO, addMonths, dayLabel, escapeHTML,
+  todayISO, toISO, addMonths, dayLabel, escapeHTML,
 } from './format.js';
 
 const $ = sel => document.querySelector(sel);
@@ -23,7 +24,7 @@ const state = {
 
 // UI-only state (not persisted)
 const view = {
-  period: 'month',   // month | quarter | year | all
+  period: '30d',     // 30d | 90d | 365d | all
   type: 'all',       // all | income | expense
   category: 'all',
   query: '',
@@ -40,20 +41,16 @@ function commit() {
 
 // --------------------------------------------------------------- periods ----
 
-/** [start, end) as ISO strings for the current period and the one before it. */
+const PERIOD_DAYS = { '30d': 30, '90d': 90, '365d': 365 };
+
+/** Rolling window [start, end) as ISO strings. offset -1 = the window before. */
 function periodRange(period, offset = 0) {
+  const days = PERIOD_DAYS[period];
+  if (!days) return null; // all time
   const now = new Date();
-  if (period === 'all') return null;
-  if (period === 'month') {
-    const s = addMonths(now, offset);
-    return [toISO(s), toISO(addMonths(s, 1))];
-  }
-  if (period === 'quarter') {
-    const s = addMonths(now, -2 + offset * 3);
-    return [toISO(s), toISO(addMonths(s, 3))];
-  }
-  const y = now.getFullYear() + offset;
-  return [`${y}-01-01`, `${y + 1}-01-01`];
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1 + offset * days);
+  const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - days);
+  return [toISO(start), toISO(end)];
 }
 
 const inRange = (tx, range) => !range || (tx.date >= range[0] && tx.date < range[1]);
@@ -68,10 +65,10 @@ function totals(list) {
 }
 
 const PERIOD_WORDS = {
-  month: ['this month', 'last month'],
-  quarter: ['the last 3 months', 'the 3 months before'],
-  year: ['this year', 'last year'],
-  all: ['all time', ''],
+  '30d': ['in the last 30 days', 'the 30 days before'],
+  '90d': ['in the last 90 days', 'the 90 days before'],
+  '365d': ['in the last 12 months', 'the year before'],
+  all: ['overall', ''],
 };
 
 // ---------------------------------------------------------------- render ----
@@ -163,7 +160,7 @@ function renderSummary(t, prev) {
   }
   const [nowWord, prevWord] = PERIOD_WORDS[view.period];
   if (!t.income && !t.expense) {
-    el.textContent = `Nothing logged for ${nowWord} yet.`;
+    el.textContent = `Nothing logged ${nowWord}.`;
     return;
   }
   let s = `You brought in <b>${money(t.income)}</b> and spent <b>${money(t.expense)}</b> ${nowWord}`;
@@ -188,7 +185,7 @@ function renderBreakdown(list, totalExpense) {
     sums.set(tx.category, (sums.get(tx.category) ?? 0) + tx.amount);
   }
   const rows = [...sums].sort((a, b) => b[1] - a[1]);
-  $('#breakdown-sub').textContent = `Spending by category, ${PERIOD_WORDS[view.period][0]}`;
+  $('#breakdown-sub').textContent = `Spending by category ${PERIOD_WORDS[view.period][0]}`;
 
   if (!rows.length) {
     el.innerHTML = '<li class="breakdown-empty">No spending in this period.</li>';
@@ -240,6 +237,9 @@ function rowHTML(tx) {
     <div class="tx-cat"><span class="chip"><i style="background:${c.color}"></i>${c.label}</span></div>
     <div class="amount ${isIn ? 'in' : 'out'}">${money(isIn ? tx.amount : -tx.amount, { sign: true })}</div>
     <div class="tx-actions">
+      <button class="icon-btn" type="button" data-action="edit" aria-label="Edit ${escapeHTML(tx.name)}" title="Edit">
+        <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>
+      </button>
       <button class="icon-btn del" type="button" data-action="delete" aria-label="Delete ${escapeHTML(tx.name)}" title="Delete">
         <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>
       </button>
@@ -307,9 +307,38 @@ function clearAll() {
   commit();
 }
 
-function deleteTransaction(id) {
-  state.transactions = state.transactions.filter(t => t.id !== id);
+function updateTransaction(id, data) {
+  const i = state.transactions.findIndex(t => t.id === id);
+  if (i === -1) return;
+  state.transactions[i] = { ...state.transactions[i], ...data };
+  view.justAdded = id;
   commit();
+  view.justAdded = null;
+}
+
+function deleteTransaction(id) {
+  const i = state.transactions.findIndex(t => t.id === id);
+  if (i === -1) return;
+  const [removed] = state.transactions.splice(i, 1);
+  commit();
+  toast(`Deleted “${removed.name}”`, () => {
+    state.transactions.splice(i, 0, removed);
+    commit();
+  });
+}
+
+// ----------------------------------------------------------------- toast ----
+
+let toastTimer;
+function toast(text, undo) {
+  const el = $('#toast');
+  $('#toast-text').textContent = text;
+  const btn = $('#toast-action');
+  btn.hidden = !undo;
+  btn.onclick = () => { undo?.(); el.hidden = true; };
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
 }
 
 // ---------------------------------------------------------------- dialog ----
@@ -323,14 +352,22 @@ function fillCategories(type, selected) {
     .join('');
 }
 
-function openDialog() {
+function openDialog(tx = null) {
   form.reset();
   clearErrors();
-  $('#dialog-title').textContent = 'New entry';
-  $('#submit-btn').textContent = 'Add entry';
+  view.editingId = tx?.id ?? null;
+  $('#dialog-title').textContent = tx ? 'Edit entry' : 'New entry';
+  $('#submit-btn').textContent = tx ? 'Save changes' : 'Add entry';
   $('#amount-prefix').textContent = currencySymbol();
-  fillCategories('expense');
-  $('#f-date').value = todayISO();
+  const type = tx?.type ?? 'expense';
+  form.elements.type.value = type;
+  fillCategories(type, tx?.category);
+  $('#f-date').value = tx?.date ?? todayISO();
+  if (tx) {
+    $('#f-amount').value = (tx.amount / 100).toFixed(2);
+    $('#f-name').value = tx.name;
+    $('#f-note').value = tx.note ?? '';
+  }
   dialog.showModal();
   $('#f-amount').focus();
 }
@@ -363,14 +400,16 @@ form.addEventListener('submit', e => {
   if (!ok) { form.querySelector('.has-error input').focus(); return; }
 
   const type = fd.get('type');
-  addTransaction({
+  const data = {
     name,
     amount,
     type,
     category: fd.get('category') || (type === 'income' ? 'other-in' : 'other-out'),
     date: fd.get('date') || todayISO(),
     note: String(fd.get('note') || '').trim(),
-  });
+  };
+  if (view.editingId) updateTransaction(view.editingId, data);
+  else addTransaction(data);
   dialog.close();
 });
 
@@ -380,7 +419,7 @@ dialog.addEventListener('click', e => {
 
 // ---------------------------------------------------------------- wiring ----
 
-$('#new-tx').addEventListener('click', openDialog);
+$('#new-tx').addEventListener('click', () => openDialog());
 
 $('#period').addEventListener('click', e => {
   const btn = e.target.closest('button[data-period]');
@@ -403,12 +442,34 @@ $('#tx-list').addEventListener('click', e => {
   if (!btn) return;
   const id = btn.closest('.tx-row')?.dataset.id;
   if (btn.dataset.action === 'delete') deleteTransaction(id);
+  if (btn.dataset.action === 'edit') openDialog(state.transactions.find(t => t.id === id));
   if (btn.dataset.action === 'new') openDialog();
   if (btn.dataset.action === 'reset') resetFilters();
   if (btn.dataset.action === 'seed') loadSample();
 });
 
 $('#seed-data').addEventListener('click', loadSample);
+
+$('#export-csv').addEventListener('click', () => {
+  if (!state.transactions.length) return toast('Nothing to export yet');
+  download(`tally-${todayISO()}.csv`, toCSV(state.transactions));
+  toast(`Exported ${state.transactions.length} entries`);
+});
+
+$('#import-csv').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const { transactions, skipped } = fromCSV(await file.text(), store.uid);
+  if (!transactions.length) return toast('No valid rows found in that file');
+  const before = state.transactions;
+  state.transactions = [...state.transactions, ...transactions];
+  commit();
+  toast(`Imported ${transactions.length} entries${skipped ? `, skipped ${skipped}` : ''}`, () => {
+    state.transactions = before;
+    commit();
+  });
+});
 $('#clear-data').addEventListener('click', clearAll);
 
 function resetFilters() {
@@ -462,3 +523,36 @@ new ResizeObserver(() => {
   cancelAnimationFrame(resizeFrame);
   resizeFrame = requestAnimationFrame(drawChart);
 }).observe($('#chart'));
+
+// ------------------------------------------------------------- shortcuts ----
+//   N  new entry      /  search      Esc  close / clear search
+
+document.addEventListener('keydown', e => {
+  const typing = e.target.closest('input, select, textarea');
+  if (e.key === 'Escape' && e.target === $('#search')) {
+    $('#search').value = '';
+    view.query = '';
+    $('#search').blur();
+    render();
+    return;
+  }
+  if (typing || dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'n' || e.key === 'N') { e.preventDefault(); openDialog(); }
+  if (e.key === '/') { e.preventDefault(); closeMenu(); $('#search').focus(); }
+});
+
+// ------------------------------------------------------- mobile sidebar ----
+
+const sidebar = $('#sidebar');
+function closeMenu() { sidebar.classList.remove('is-open'); }
+$('#menu-btn').addEventListener('click', e => {
+  e.stopPropagation();
+  sidebar.classList.toggle('is-open');
+});
+document.addEventListener('click', e => {
+  if (sidebar.classList.contains('is-open') && !sidebar.contains(e.target)) closeMenu();
+});
+sidebar.querySelectorAll('a.nav-item').forEach(a => a.addEventListener('click', () => {
+  sidebar.querySelectorAll('a.nav-item').forEach(x => x.classList.toggle('is-active', x === a));
+  closeMenu();
+}));

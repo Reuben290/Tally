@@ -390,7 +390,7 @@ kbd {
   .grid-2 { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar {
     position: fixed; inset: 0 auto 0 0; z-index: 30; width: 272px;
     transform: translateX(-100%); transition: transform .2s ease;
@@ -405,7 +405,10 @@ kbd {
   .topbar { height: auto; flex-wrap: wrap; padding: 10px 16px; }
   .topbar-actions { width: 100%; justify-content: space-between; }
   .segmented button { padding: 0 8px; font-size: 12px; }
-  .btn-dark kbd { display: none; }
+  .btn-dark kbd, .btn-label { display: none; }
+  #new-tx { padding: 0 10px; }
+  .segmented { flex: 1; min-width: 0; }
+  .segmented button { flex: 1; }
   .stats { grid-template-columns: 1fr; }
   .tx-columns { display: none; }
   .tx-row { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 16px; gap: 4px 12px; }
