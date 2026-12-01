@@ -78,8 +78,7 @@ kbd {
   border-right: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 9px; padding: 2px 6px 14px; font-weight: 600; font-size: 16px; letter-spacing: -.02em; }
-.brand-mark { width: 24px; height: 24px; fill: var(--ink); stroke: none; }
-.brand-mark path { fill: none; }
+.brand-mark { width: 30px; height: 30px; }
 
 .search {
   display: flex; align-items: center; gap: 8px;
