@@ -3,6 +3,7 @@
 // Nothing in the DOM is the source of truth; it is always redrawn from `state`.
 
 import * as store from './store.js';
+import { sampleTransactions } from './sample.js';
 import { CATEGORIES, category, categoriesFor, icon } from './categories.js';
 import {
   money, parseAmount, pct, setCurrency, currencySymbol,
@@ -188,6 +189,14 @@ function renderMeter(t) {
 function visibleTransactions(list) {
   return list
     .filter(tx => view.type === 'all' || tx.type === view.type)
+    .filter(tx => view.category === 'all' || tx.category === view.category)
+    .filter(tx => {
+      if (!view.query) return true;
+      const q = view.query.toLowerCase();
+      return tx.name.toLowerCase().includes(q)
+        || (tx.note ?? '').toLowerCase().includes(q)
+        || category(tx.category, tx.type).label.toLowerCase().includes(q);
+    })
     .sort((a, b) => (b.date.localeCompare(a.date)) || (b.createdAt ?? 0) - (a.createdAt ?? 0));
 }
 
@@ -222,7 +231,8 @@ function renderList(inPeriod) {
 
   if (!list.length) {
     el.innerHTML = state.transactions.length
-      ? `<div class="empty"><h3>Nothing matches</h3><p>Try another period or clear your filters.</p></div>`
+      ? `<div class="empty"><h3>Nothing matches</h3><p>${view.query ? `No entries match “${escapeHTML(view.query)}”` : 'No entries for these filters'} ${PERIOD_WORDS[view.period][0]}.</p>
+          <div class="actions"><button class="btn btn-ghost" type="button" data-action="reset">Clear filters</button></div></div>`
       : `<div class="empty">
           <h3>Your ledger is empty</h3>
           <p>Add income or an expense and your balance updates instantly.</p>
@@ -256,6 +266,19 @@ function addTransaction(data) {
   view.justAdded = tx.id;
   commit();
   view.justAdded = null;
+}
+
+function loadSample() {
+  if (state.transactions.length && !confirm('Replace your current entries with sample data?')) return;
+  state.transactions = sampleTransactions(store.uid);
+  commit();
+}
+
+function clearAll() {
+  if (!state.transactions.length) return;
+  if (!confirm(`Delete all ${state.transactions.length} entries? This can't be undone.`)) return;
+  state.transactions = [];
+  commit();
 }
 
 function deleteTransaction(id) {
@@ -355,7 +378,48 @@ $('#tx-list').addEventListener('click', e => {
   const id = btn.closest('.tx-row')?.dataset.id;
   if (btn.dataset.action === 'delete') deleteTransaction(id);
   if (btn.dataset.action === 'new') openDialog();
+  if (btn.dataset.action === 'reset') resetFilters();
+  if (btn.dataset.action === 'seed') loadSample();
 });
+
+$('#seed-data').addEventListener('click', loadSample);
+$('#clear-data').addEventListener('click', clearAll);
+
+function resetFilters() {
+  view.type = 'all';
+  view.category = 'all';
+  view.query = '';
+  view.period = 'all';
+  $('#search').value = '';
+  $('#category-filter').value = 'all';
+  $('#type-tabs').querySelectorAll('button').forEach(b => b.classList.toggle('is-active', b.dataset.type === 'all'));
+  $('#period').querySelectorAll('button').forEach(b => b.classList.toggle('is-active', b.dataset.period === 'all'));
+  render();
+}
+
+function fillCategoryFilter() {
+  const group = (label, type) => `<optgroup label="${label}">${categoriesFor(type)
+    .map(c => `<option value="${c.id}">${c.label}</option>`).join('')}</optgroup>`;
+  $('#category-filter').innerHTML = '<option value="all">All categories</option>'
+    + group('Money out', 'expense') + group('Money in', 'income');
+}
+fillCategoryFilter();
+
+$('#category-filter').addEventListener('change', e => {
+  view.category = e.target.value;
+  render();
+});
+
+$('#search').addEventListener('input', e => {
+  view.query = e.target.value.trim();
+  render();
+});
+
+// First visit: show the demo populated so a recruiter sees it working instantly.
+if (saved.fresh) {
+  state.transactions = sampleTransactions(store.uid);
+  store.save(state);
+}
 
 $('#currency').value = state.currency;
 $('#currency').addEventListener('change', e => {
