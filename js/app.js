@@ -3,6 +3,7 @@
 // Nothing in the DOM is the source of truth; it is always redrawn from `state`.
 
 import * as store from './store.js';
+import { sampleTransactions } from './sample.js';
 import { CATEGORIES, category, categoriesFor, icon } from './categories.js';
 import {
   money, parseAmount, pct, setCurrency, currencySymbol,
@@ -267,6 +268,19 @@ function addTransaction(data) {
   view.justAdded = null;
 }
 
+function loadSample() {
+  if (state.transactions.length && !confirm('Replace your current entries with sample data?')) return;
+  state.transactions = sampleTransactions(store.uid);
+  commit();
+}
+
+function clearAll() {
+  if (!state.transactions.length) return;
+  if (!confirm(`Delete all ${state.transactions.length} entries? This can't be undone.`)) return;
+  state.transactions = [];
+  commit();
+}
+
 function deleteTransaction(id) {
   state.transactions = state.transactions.filter(t => t.id !== id);
   commit();
@@ -365,7 +379,11 @@ $('#tx-list').addEventListener('click', e => {
   if (btn.dataset.action === 'delete') deleteTransaction(id);
   if (btn.dataset.action === 'new') openDialog();
   if (btn.dataset.action === 'reset') resetFilters();
+  if (btn.dataset.action === 'seed') loadSample();
 });
+
+$('#seed-data').addEventListener('click', loadSample);
+$('#clear-data').addEventListener('click', clearAll);
 
 function resetFilters() {
   view.type = 'all';
@@ -396,6 +414,12 @@ $('#search').addEventListener('input', e => {
   view.query = e.target.value.trim();
   render();
 });
+
+// First visit: show the demo populated so a recruiter sees it working instantly.
+if (saved.fresh) {
+  state.transactions = sampleTransactions(store.uid);
+  store.save(state);
+}
 
 $('#currency').value = state.currency;
 $('#currency').addEventListener('change', e => {
