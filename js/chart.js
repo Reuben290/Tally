@@ -12,7 +12,7 @@ function niceMax(v) {
   if (v <= 0) return 100_00;
   const exp = Math.pow(10, Math.floor(Math.log10(v)));
   const n = v / exp;
-  const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
+  const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 4 ? 4 : n <= 6 ? 6 : n <= 8 ? 8 : 10;
   return step * exp;
 }
 
